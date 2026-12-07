@@ -1,0 +1,7 @@
+{
+  "name": "memory-viewer",
+  "displayName": "Mneme Memory Viewer",
+  "version": "1.0.0",
+  "description": "Antigravity plugin for Mneme cross-session memory, PreInvocation context injection, offline Dream consolidation, and visual side-pane dashboard",
+  "repository": "https://github.com/ioszhe/mneme"
+}

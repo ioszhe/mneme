@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+.env
+.env.*
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.dream-takeover-state.json
+.dream-takeover.lock

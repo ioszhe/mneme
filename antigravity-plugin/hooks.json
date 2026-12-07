@@ -1,0 +1,11 @@
+{
+  "mneme": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "command": "node ./bin/mneme-preinvocation-hook.mjs",
+        "timeout": 10
+      }
+    ]
+  }
+}

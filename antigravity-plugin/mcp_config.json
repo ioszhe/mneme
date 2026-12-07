@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "memory": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/src/server.mjs"]
+    },
+    "mneme": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/bin/mneme-mcp.mjs"]
+    }
+  }
+}
