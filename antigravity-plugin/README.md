@@ -14,6 +14,8 @@
   - 通过 `bin/mneme-preinvocation-hook.mjs` 在每轮提问前向模型注入 `<mneme_context>`（全局规则、用户画像与语义召回记忆），HTTP 不可达时自动降级直读 SQLite
 - **做梦巩固离线接管**（`src/dream-takeover.mjs` / `bin/mneme-dream-takeover.mjs`）
   - 当检测到宿主桌面端（DSH NEXT）未运行时，每 15 分钟自动巡检或通过面板按钮手动触发 `runDream`，共享锁文件互斥防止双写冲突
+- **日记自动生成接管**（`src/diary-takeover.mjs` / `bin/mneme-diary-takeover.mjs`）
+  - 当检测到 DSH NEXT 未运行且 `diaryEnabled` 开启时，启动 60 秒后补写检查并每 15 分钟自动巡检生成今日日记；同时合并 Antigravity `manual`/`mcp` 来源记忆素材，面板支持手动「写今日日记 / 补记一篇」
 - **内置行为规范**（`rules/AGENTS.md`）
   - 插件启用时自动生效，指导 Agent 在复杂任务前检索记忆、结束后沉淀关键决策与偏好
 
@@ -66,4 +68,10 @@ node bin/mneme-dream-takeover.mjs --status
 
 # 手动立即执行一次做梦巩固（仅 DSH 未运行时执行）
 node bin/mneme-dream-takeover.mjs --force
+
+# 查看日记接管状态与今日是否已写
+node bin/mneme-diary-takeover.mjs --status
+
+# 手动立即生成或补记今日日记（仅 DSH 未运行时执行）
+node bin/mneme-diary-takeover.mjs --force
 ```

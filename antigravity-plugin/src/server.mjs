@@ -13,6 +13,7 @@ import { summarizeSkipped } from '../node_modules/@modusensus/dsh-mneme/lib/drea
 import { CAPACITY_WARNING_DEFAULTS } from '../node_modules/@modusensus/dsh-mneme/lib/config.js';
 import { STR } from '../node_modules/@modusensus/dsh-mneme/lib/lang.js';
 import { inspectDreamTakeoverState, runDreamTakeover } from './dream-takeover.mjs';
+import { inspectDiaryTakeoverState, runDiaryTakeover } from './diary-takeover.mjs';
 import {
   CallToolRequestSchema,
   ListResourcesRequestSchema,
@@ -1200,6 +1201,7 @@ function getMnemeStatus() {
         skippedReasons: (lastConsolidation || lastRun)?.skippedReasons || [],
       },
       dreamTakeover: inspectDreamTakeoverState(),
+      diaryTakeover: inspectDiaryTakeoverState(),
       vector: {
         embeddedCount: vectorEmbedded,
         totalCount: counts?.active || 0,
@@ -1384,9 +1386,19 @@ function getMnemeSettings() {
 function getMnemeDiaries() {
   try {
     const lib = listDiaryLibrary({ memoryDir: MNEME_DIR });
-    return { ok: true, root: lib.root, buckets: lib.buckets || [] };
+    return {
+      ok: true,
+      root: lib.root,
+      buckets: lib.buckets || [],
+      takeover: inspectDiaryTakeoverState(),
+    };
   } catch (err) {
-    return { ok: false, buckets: [], error: err instanceof Error ? err.message : String(err) };
+    return {
+      ok: false,
+      buckets: [],
+      takeover: inspectDiaryTakeoverState(),
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 
@@ -2194,6 +2206,19 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       _meta: { ui: { visibility: ['app'] } },
     },
     {
+      name: 'app_mneme_diary_run',
+      title: 'Run Mneme Diary Compose',
+      description: 'App-only tool to generate or append today\'s Mneme diary when DSH NEXT is closed.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          force: { type: 'boolean' },
+          agentId: { type: 'string' },
+        },
+      },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
       name: 'app_mneme_affective',
       title: 'List Mneme Affective Contexts',
       description: 'App-only tool to list aggregated Mneme affective context edges.',
@@ -2412,6 +2437,22 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const result = getMnemeDiaryEntry(args);
     return { content: [{ type: 'text', text: result.ok ? `${args.bucket}/${args.date}` : result.error }], structuredContent: result };
   }
+  if (name === 'app_mneme_diary_run') {
+    const result = await runDiaryTakeover({
+      trigger: 'manual',
+      force: args?.force !== false,
+      agentId: typeof args?.agentId === 'string' ? args.agentId : '',
+      logger: {
+        info: (msg) => console.error(msg),
+        warn: (msg) => console.error(msg),
+        error: (msg) => console.error(msg),
+      },
+    });
+    return {
+      content: [{ type: 'text', text: result.message || (result.ok ? 'Diary composed' : result.error || 'Skipped') }],
+      structuredContent: result,
+    };
+  }
   if (name === 'app_mneme_affective') {
     const result = listMnemeAffective(args);
     return { content: [{ type: 'text', text: result.ok ? `Loaded ${result.items.length} affective groups` : result.error }], structuredContent: result };
@@ -2476,6 +2517,26 @@ const dreamIntervalTimer = setInterval(() => {
   void runScheduledDreamTakeover();
 }, DREAM_TAKEOVER_INTERVAL_MS);
 dreamIntervalTimer.unref?.();
+
+const DIARY_TAKEOVER_INTERVAL_MS = 15 * 60 * 1000;
+async function runScheduledDiaryTakeover(trigger = 'auto') {
+  try {
+    const res = await runDiaryTakeover({ trigger, force: false, logger: dreamTakeoverLogger });
+    if (!res?.skipped) {
+      console.error(`[memory-viewer] diary takeover (${trigger}): ${res?.message || res?.status || 'done'}`);
+    }
+  } catch (err) {
+    console.error(`[memory-viewer] diary takeover error: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+const diaryBootTimer = setTimeout(() => {
+  void runScheduledDiaryTakeover('startup');
+}, 60_000);
+diaryBootTimer.unref?.();
+const diaryIntervalTimer = setInterval(() => {
+  void runScheduledDiaryTakeover('auto');
+}, DIARY_TAKEOVER_INTERVAL_MS);
+diaryIntervalTimer.unref?.();
 
 const watchedHtmlPath = process.env.MEMORY_VIEWER_HTML || DEFAULT_HTML_PATH;
 let reloadTimer = null;

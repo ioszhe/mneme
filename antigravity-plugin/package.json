@@ -11,7 +11,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "node --check src/server.mjs && node --check src/dream-takeover.mjs && node --check bin/mneme-mcp.mjs && node --check bin/mneme-preinvocation-hook.mjs && node --check bin/mneme-dream-takeover.mjs"
+    "check": "node --check src/server.mjs && node --check src/takeover-common.mjs && node --check src/dream-takeover.mjs && node --check src/diary-takeover.mjs && node --check bin/mneme-mcp.mjs && node --check bin/mneme-preinvocation-hook.mjs && node --check bin/mneme-dream-takeover.mjs && node --check bin/mneme-diary-takeover.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.0.0",

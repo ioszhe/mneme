@@ -304,6 +304,29 @@ interface DiaryEntryDetail {
   error?: string;
 }
 
+interface DiaryTakeoverState {
+  ok?: boolean;
+  diaryEnabled?: boolean;
+  dshRunning?: boolean;
+  running?: boolean;
+  gatewayConfigured?: boolean;
+  model?: string;
+  targetAgent?: string;
+  today?: string;
+  todayWritten?: boolean;
+  lastTakeover?: {
+    ok?: boolean;
+    skipped?: boolean;
+    status?: string;
+    reason?: string | null;
+    date?: string;
+    agentId?: string;
+    message?: string;
+    error?: string | null;
+    finishedAt?: string;
+  } | null;
+}
+
 interface AffectiveGroup {
   k: string;
   person: string | null;
@@ -433,6 +456,8 @@ interface State {
   selectedDiaryDate: string | null;
   diaryEntry: DiaryEntryDetail | null;
   diaryLoading: boolean;
+  diaryWriting: boolean;
+  diaryTakeover: DiaryTakeoverState | null;
   diaryPaper: 'plain' | 'ruled' | 'grid';
 
   affectiveLoading: boolean;
@@ -551,6 +576,8 @@ const state: State = {
   selectedDiaryDate: null,
   diaryEntry: null,
   diaryLoading: false,
+  diaryWriting: false,
+  diaryTakeover: null,
   diaryPaper: 'grid',
 
   affectiveLoading: false,
@@ -1002,7 +1029,14 @@ async function loadDiaries() {
   render();
   try {
     const res = await app.callServerTool({ name: 'app_mneme_diaries', arguments: {} });
-    const data = res.structuredContent as unknown as { ok?: boolean; buckets?: DiaryBucket[] };
+    const data = res.structuredContent as unknown as {
+      ok?: boolean;
+      buckets?: DiaryBucket[];
+      takeover?: DiaryTakeoverState;
+    };
+    if (data?.takeover) {
+      state.diaryTakeover = data.takeover;
+    }
     if (data?.ok) {
       state.diaryBuckets = data.buckets || [];
       if (state.diaryBuckets.length > 0) {
@@ -1021,6 +1055,40 @@ async function loadDiaries() {
     }
   } finally {
     state.diaryLoading = false;
+    render();
+  }
+}
+
+async function runDiaryNow() {
+  if (state.diaryWriting) return;
+  state.diaryWriting = true;
+  render();
+  try {
+    const bucket = state.selectedDiaryBucket || '';
+    const agentId = bucket.startsWith('agents/') ? bucket.slice('agents/'.length) : '';
+    const res = await app.callServerTool({
+      name: 'app_mneme_diary_run',
+      arguments: { force: true, ...(agentId ? { agentId } : {}) },
+    });
+    const out = res.structuredContent as unknown as {
+      ok?: boolean;
+      skipped?: boolean;
+      status?: string;
+      date?: string;
+      agentId?: string;
+      message?: string;
+      error?: string;
+    };
+    setNotice(out?.message || out?.error || (out?.ok ? '日记生成完成' : '日记生成失败'));
+    if (out?.status === 'written' && out.agentId && out.date) {
+      state.selectedDiaryBucket = `agents/${out.agentId}`;
+      state.selectedDiaryDate = out.date;
+    }
+    await loadDiaries();
+  } catch (err) {
+    setNotice(`日记生成失败：${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    state.diaryWriting = false;
     render();
   }
 }
@@ -2467,11 +2535,33 @@ function renderDiaryMarkdown(md: string): string {
 
 function renderMnemeDiaryView(): string {
   const buckets = state.diaryBuckets;
+  const takeover = state.diaryTakeover;
+  const writing = state.diaryWriting || Boolean(takeover?.running);
+  const dshOn = Boolean(takeover?.dshRunning);
+  const writeLabel = writing ? '正在撰写...' : takeover?.todayWritten ? '补记一篇' : '写今日日记';
+  const statusHint = dshOn
+    ? 'DSH 托管中'
+    : takeover?.diaryEnabled === false
+      ? '自动生成已关（可手动）'
+      : takeover?.todayWritten
+        ? '今日已写'
+        : '今日待写';
+
   if (state.diaryLoading && buckets.length === 0) {
     return `<div class="empty">正在加载 Mneme 日记本...</div>`;
   }
   if (buckets.length === 0) {
-    return `<div class="empty">暂无日记记录（~/.dsh/memory/diaries 为空）</div>`;
+    return `
+      <div class="diary-wrap">
+        <div class="diary-head">
+          ${dshTabIcon('diary')}
+          <span class="diary-title">日记本</span>
+          <span class="muted" style="margin-left:8px;font-size:12px;">${esc(statusHint)}</span>
+          <span class="diary-spacer"></span>
+          <button type="button" class="diary-btn diary-btn--primary" id="run-diary-btn" ${writing || dshOn ? 'disabled' : ''}>${esc(writeLabel)}</button>
+        </div>
+        <div class="empty">暂无日记记录（~/.dsh/memory/diaries 为空）</div>
+      </div>`;
   }
 
   const activeBucket = buckets.find((b) => b.key === state.selectedDiaryBucket) || buckets[0];
@@ -2495,6 +2585,7 @@ function renderMnemeDiaryView(): string {
       <div class="diary-head">
         ${dshTabIcon('diary')}
         <span class="diary-title">日记本</span>
+        <span class="muted" style="margin-left:8px;font-size:12px;" title="${esc(takeover?.model || '')}">${esc(statusHint)}</span>
         <span class="diary-spacer"></span>
         <div class="diary-books" role="group" aria-label="纸面样式">
           ${paperLabels
@@ -2504,6 +2595,7 @@ function renderMnemeDiaryView(): string {
             )
             .join('')}
         </div>
+        <button type="button" class="diary-btn diary-btn--primary" id="run-diary-btn" ${writing || dshOn ? 'disabled' : ''} title="${dshOn ? 'DSH NEXT 运行中，由 DSH 统一写日记' : '使用当天记忆生成或补记今日日记'}">${esc(writeLabel)}</button>
         ${entry?.ok ? '<button type="button" class="diary-btn" id="copy-diary-btn">复制全文</button>' : ''}
       </div>
 
@@ -3124,6 +3216,10 @@ function bindEvents() {
       const date = btn.dataset.diaryDate;
       if (date && state.selectedDiaryBucket) selectDiaryEntry(state.selectedDiaryBucket, date);
     };
+  });
+
+  document.getElementById('run-diary-btn')?.addEventListener('click', () => {
+    void runDiaryNow();
   });
 
   document.getElementById('copy-diary-btn')?.addEventListener('click', async () => {
